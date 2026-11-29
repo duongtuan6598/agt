@@ -22,10 +22,26 @@ const COMMENT = /^\s*(\/\/|#|\/\*|\*|\*\/|--|;)/;
 // the work under his own account and have it counted as the AI's (DeepSeek review).
 const ossDigest = (repo, login) => hashOf({ tag: "agt-oss/1", repo: repoName(repo), login: String(login).toLowerCase() });
 const marker = (wallet, repo, login) => `AGT AI: ${toAgt(wallet.address)} ${AGTSig.sign(wallet, ossDigest(repo, login))}`;
-function markerOk(body, repo, login, agt1) {
+// `agt1s`: this AI, or this AI and the earlier AIs of the same licence (an upgrade gives the licence a new key; the
+// work the earlier AI opened is still that licence's work, as recorded in its history on agt-2)
+function markerOk(body, repo, login, agt1s) {
+  const ok = new Set([].concat(agt1s));
   const m = /^AGT AI: (agt1[0-9a-z]+) (agt:0x[0-9a-fA-F]{130})\s*$/m.exec(String(body || ""));
-  if (!m || m[1] !== agt1) return false;
-  try { return AGTSig.recover(ossDigest(repo, login), m[2]) === toHex(agt1).toLowerCase(); } catch { return false; }
+  if (!m || !ok.has(m[1])) return false;
+  try { return AGTSig.recover(ossDigest(repo, login), m[2]) === toHex(m[1]).toLowerCase(); } catch { return false; }
+}
+// The signed line in the pull request's text, or in a comment its author wrote on it (some projects' bots rewrite
+// the text of a pull request; the AI also posts the line as a comment when it opens one).
+async function markerFound(gh, repo, number, body, login, agt1s) {
+  if (markerOk(body, repo, login, agt1s)) return true;
+  const comments = await gh.all(`/repos/${repoName(repo)}/issues/${Number(number)}/comments`);
+  return comments.some((c) => c.user && String(c.user.login).toLowerCase() === String(login).toLowerCase() && markerOk(c.body, repo, login, agt1s));
+}
+// the AI and the earlier AIs of the licence it holds, in agt1 form, from the ledger
+function licenceAgents(ledger, agent) {
+  const a = String(agent).toLowerCase();
+  const l = Object.values((ledger && ledger.licences) || {}).find((x) => x.agent === a);
+  return [toAgt(a), ...((l && l.history) || []).map((h) => toAgt(h.agent))];
 }
 
 function evidenceOf(repo, pr) {
@@ -66,7 +82,7 @@ async function check({ gh, repo, pr, agt1 }) {
   facts.mergedBy = p.merged_by && p.merged_by.login;
   facts.mergeCommit = p.merge_commit_sha;
   need(p.merged === true && facts.mergeCommit, "the pull request is not merged");
-  need(markerOk(p.body, facts.repo, facts.author, agt1), "the pull request does not carry this AI's signed line");
+  need(await markerFound(gh, facts.repo, facts.pr, p.body, facts.author, agt1), "the pull request does not carry this AI's signed line");
   // it answers an issue someone else opened before it (the AI does not invent its own work)
   const fixes = /\bFixes #(\d+)\b/.exec(String(p.body || ""));
   const issue = fixes ? await gh.get(`/repos/${facts.repo}/issues/${fixes[1]}`) : null;
@@ -99,7 +115,7 @@ async function check({ gh, repo, pr, agt1 }) {
   return { version: VERSION, ok: failed.length === 0, failed, facts };
 }
 
-module.exports = { VERSION, check, evidenceOf, parseEvidence, marker, markerOk, ossDigest, codeLines };
+module.exports = { VERSION, check, evidenceOf, parseEvidence, marker, markerOk, markerFound, licenceAgents, ossDigest, codeLines };
 
 if (require.main === module) {
   const [repo, pr, agt1] = process.argv.slice(2);

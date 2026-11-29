@@ -8,7 +8,7 @@ const RPC = process.env.AGT1_RPC || "https://agt1-relay.agtcoin.workers.dev/rpc"
   const w = await require("./founder.js").founderWallet();
   const me = w.address.toLowerCase();
   const gh = require("../tee/embedded/github.js").github({ token: process.env.GITHUB_TOKEN || null });
-  const loop = { content: a1.content(w), gh };
+  const loop = { content: a1.content(w), gh, a1 };
   for (const [id, j] of Object.entries((await a1.jobs()) || {})) {
     if (j.status !== "drawn" || !(j.reviewers || []).includes(me) || me in (j.votes || {})) continue;
     let ev = null;

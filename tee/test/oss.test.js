@@ -175,3 +175,24 @@ test("edits apply only exactly: one find, once, in a file the AI read; new files
   assert.throws(() => applyEdits(files, [{ path: "../etc/passwd", find: "", replace: "x" }]), /bad path/);
   assert.throws(() => applyEdits(files, [{ path: ".git/config", find: "", replace: "x" }]), /bad path/);
 });
+
+test("an upgrade keeps the licence's work: a pull request signed by an earlier AI of the same licence still counts; a bounty paid in coins is recognised", () => {
+  const C = require("../embedded/oss-check.js");
+  const { bountyInCoins } = require("../embedded/oss-hunt.js");
+  const old = W("old-ai"), cur = W("cur-ai");
+  const body = `Fixes #3\n${C.marker(old, "acme/blinky", "agt-ai-3")}`;
+  assert.equal(C.markerOk(body, "acme/blinky", "agt-ai-3", toAgt(cur.address)), false, "not this AI's alone");
+  const ledger = { licences: { 3: { agent: cur.address.toLowerCase(), history: [{ agent: old.address.toLowerCase() }] } } };
+  const agents = C.licenceAgents(ledger, cur.address);
+  assert.deepEqual(agents, [toAgt(cur.address), toAgt(old.address)]);
+  assert.equal(C.markerOk(body, "acme/blinky", "agt-ai-3", agents), true, "an earlier AI of the same licence");
+  assert.equal(C.markerOk(body, "acme/blinky", "agt-ai-3", [toAgt(W("stranger").address)]), false);
+  assert.equal(bountyInCoins({ title: "Fix parser", body: "Bounty: 50 USDC", labels: [{ name: "bounty" }] }), true);
+  assert.equal(bountyInCoins({ title: "Fix parser", body: "paid via the platform", labels: [{ name: "bounty" }] }), false);
+  assert.equal(bountyInCoins({ title: "Fix parser", body: "50 USDC", labels: [{ name: "bug" }] }), false);
+});
+
+test("a bounty in a project's own token is not a bounty in coins the Vault takes", () => {
+  const { bountyInCoins } = require("../embedded/oss-hunt.js");
+  assert.equal(bountyInCoins({ title: "[50 MRG] crypto demo", body: "paid in MRG to your wallet address", labels: [{ name: "bounty" }] }), false);
+});

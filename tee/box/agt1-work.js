@@ -72,7 +72,8 @@ async function ossVerdict(loop, j) {
   try {
     const e = C.parseEvidence(await loop.content.get(j.evidence)); // exactly one spelling per pull request
     const gh = loop.gh || require("../embedded/github.js").github();
-    const r = await C.check({ gh, repo: e.repo, pr: e.pr, agt1: require("../../chain/address.js").toAgt(j.worker) });
+    const agt1s = loop.a1 ? C.licenceAgents(await loop.a1.ledger(), j.worker) : require("../../chain/address.js").toAgt(j.worker);
+    const r = await C.check({ gh, repo: e.repo, pr: e.pr, agt1: agt1s });
     return { verdict: r.ok ? "accept" : "reject", reason: r.ok ? `${C.VERSION}: all checks pass` : `${C.VERSION}: ${r.failed.join("; ")}` };
   } catch (e) {
     return { verdict: "reject", reason: `oss-pr evidence: ${e.message}` };

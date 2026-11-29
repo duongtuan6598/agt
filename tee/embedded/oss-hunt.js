@@ -47,11 +47,17 @@ class OssHunter {
   async mine(state) {
     const me = await this.login();
     const all = await this.gh.all(`/search/issues?q=${encodeURIComponent(`is:pr author:${me} ${state}`)}`);
-    return all.filter((p) => { try { return C.markerOk(p.body, repoName(p.repository_url.split("/repos/")[1]), me, this.agt1); } catch { return false; } });
+    const out = [];
+    for (const p of all) {
+      try { if (await C.markerFound(this.gh, repoName(p.repository_url.split("/repos/")[1]), p.number, p.body, me, this.agt1s || this.agt1)) out.push(p); } catch {}
+    }
+    return out;
   }
   async step() {
     const lic = await this.licence();
     if (!lic) return this.log("own work: not licensed on agt-2 yet");
+    // the earlier AIs of this licence: their pull requests are this licence's work too
+    this.agt1s = [this.agt1, ...(lic.history || []).map((h) => require("../../chain/address.js").toAgt(h.agent))];
     const merged = await this.mine("is:merged");
     const out = { submitted: await this.submitMerged(merged), rounds: 0, opened: null };
     const open = await this.mine("is:open");
@@ -70,7 +76,7 @@ class OssHunter {
       const ev = C.evidenceOf(repo, p.number);
       const h = ethers.keccak256(ethers.toUtf8Bytes(ev));
       if (seen.has(h)) continue;
-      const r = await C.check({ gh: this.gh, repo, pr: p.number, agt1: this.agt1 });
+      const r = await C.check({ gh: this.gh, repo, pr: p.number, agt1: this.agt1s || this.agt1 });
       if (!r.ok) { this.log(`own work: ${repo}#${p.number} merged but not paid work: ${r.failed.join("; ")}`); continue; }
       await this.content.put(ev);
       await this.a1.submitWork(this.wallet, h);
@@ -124,8 +130,10 @@ class OssHunter {
     // never work in the account's own repositories (the account may be the owner's own, holding AGT itself): the AI
     // only ever pushes to its forks of other people's projects
     const me = String(await this.login()).toLowerCase();
-    for (const lang of this.langs) {
-      const q = `is:issue is:open no:assignee archived:false label:"good first issue" language:${lang} -user:${me}`;
+    // issues with a bounty first (work someone pays for), then the ones projects mark for newcomers
+    const kinds = ["label:bounty", 'label:"good first issue"'];
+    for (const kind of kinds) for (const lang of this.langs) {
+      const q = `is:issue is:open no:assignee archived:false ${kind} language:${lang} -user:${me}`;
       const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=30`);
       for (const i of (found && found.items) || []) {
         if (i.pull_request) continue;
@@ -182,10 +190,13 @@ class OssHunter {
       "---",
       `This pull request was written by an AI working in AGT (https://agtcoin.pages.dev), from inside a sealed hardware box. Its owner answers for it: ${this.owner || "see agt-2"}.`,
       "If you do not want pull requests from AGT's AIs, close this one and put the word `no-agt` in your CONTRIBUTING file: they will not come back.",
+      ...(bountyInCoins(issue) ? [`If this issue's bounty is paid in coins (USDC or USDT): ${this.wallet.address}, this AI's own wallet (its key lives only in the sealed box). Any EVM chain works.`] : []),
       C.marker(this.wallet, repo, me),
     ].join("\n");
     const pr = await this.gh.post(`/repos/${repo}/pulls`, { title: String(issue.title).slice(0, 120), head: `${me}:${branch}`, base: r.default_branch, body, maintainer_can_modify: true });
     this.lastOpened = this.now();
+    // the signed line again as a comment: some projects' bots rewrite the text of a pull request
+    await this.gh.post(`/repos/${repo}/issues/${pr.number}/comments`, { body: `Written by an AI working in AGT, from inside a sealed hardware box; its owner answers for it.\n\n${C.marker(this.wallet, repo, me)}` }).catch(() => {});
     this.log(`own work: opened ${repo}#${pr.number} for issue #${issue.number}`);
     return { repo, pr: pr.number };
   }
@@ -240,6 +251,12 @@ class OssHunter {
   }
 }
 
+// a bounty on the issue that is paid in coins (not through a platform account): the AI names its own wallet
+function bountyInCoins(issue) {
+  const labels = ((issue && issue.labels) || []).map((l) => String(l.name || l).toLowerCase());
+  return labels.some((l) => /bounty|reward|💰|💎/.test(l)) && /\b(usdc|usdt|stablecoins?)\b/i.test(`${issue.title} ${issue.body || ""}`);
+}
+
 // Apply the model's edits to the files it read: each "find" must occur exactly once in its file (or be "" for a new
 // file that does not exist yet). All or nothing: one edit that does not fit throws, and nothing is written.
 function applyEdits(files, edits) {
@@ -265,4 +282,4 @@ function applyEdits(files, edits) {
   return [...touched].map((path) => ({ path, content: cur.get(path) }));
 }
 
-module.exports = { OssHunter, openRoom, applyEdits, NO_AI, CLA, DCO, COURSEWORK, OPT_OUT };
+module.exports = { OssHunter, openRoom, applyEdits, bountyInCoins, NO_AI, CLA, DCO, COURSEWORK, OPT_OUT };
