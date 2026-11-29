@@ -149,8 +149,22 @@ class OssHunter {
       }
       for (const lang of this.langs) {
       const q = `is:issue is:open no:assignee archived:false ${kind} language:${lang} -user:${me}`;
-      const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=50`);
-      let items = ((found && found.items) || []).filter((i) => !i.pull_request);
+      let items;
+      if (paid) {
+        const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=50`);
+        items = ((found && found.items) || []).filter((i) => !i.pull_request);
+      } else {
+        // unpaid: large, established, active projects first (the newest issues mostly come from tiny new ones), then
+        // their open, unassigned good first issues
+        const day = (d) => new Date(this.now() - d * 86400000).toISOString().slice(0, 10);
+        const rq = `language:${lang} stars:>=200 good-first-issues:>=1 archived:false pushed:>=${day(90)} created:<=${day(180)} -user:${me}`;
+        const repos = await this.gh.get(`/search/repositories?q=${encodeURIComponent(rq)}&sort=updated&order=desc&per_page=15`);
+        items = [];
+        for (const r of (repos && repos.items) || []) {
+          const is = await this.gh.get(`/repos/${r.full_name}/issues?labels=${encodeURIComponent("good first issue")}&state=open&assignee=none&sort=created&direction=desc&per_page=5`).catch(() => null);
+          items.push(...(is || []).filter((i) => !i.pull_request));
+        }
+      }
       if (kind === "label:bounty") {
         // a bounty still paid: opened in the last year (the old "[$50]" titles of a closed platform pay nobody), with
         // an amount in its title or labels, or in the comment of the platform's bot (Algora states it there)
@@ -223,6 +237,8 @@ class OssHunter {
     // unpaid work only where it builds a name: a large project, still active
     if (!paid && (r.stargazers_count || 0) < 200) return "unpaid work only in projects with 200 stars or more";
     if (!paid && this.now() - Date.parse(r.pushed_at || 0) > 90 * 86400000) return "unpaid work only in projects active in the last 90 days";
+    // stars can be bought: a project only weeks old with hundreds of stars builds no name (a dry run picked one)
+    if (!paid && this.now() - Date.parse(r.created_at || this.now()) < 180 * 86400000) return "unpaid work only in projects at least 6 months old";
     this.contributing = "";
     if (!r.license || !r.license.spdx_id || r.license.spdx_id === "NOASSERTION") return "no open-source licence";
     if (r.size > MAX_REPO_KB) return "too large for one look";

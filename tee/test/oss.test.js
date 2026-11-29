@@ -32,6 +32,7 @@ function fakeGitHub(world) {
     if (opts.method === "POST" || opts.method === "PATCH") posts.push({ method: opts.method, p, body });
     if (p === "/user") return json({ login: world.me });
     if (p === "/search/issues") return json({ items: world.search(q) });
+    if (p === "/search/repositories") return json({ items: world.repos ? world.repos(q) : [] });
     const r = world.route(opts.method || "GET", p, u, body);
     return r === undefined ? json(null, 404) : json(r);
   };
@@ -43,6 +44,7 @@ function repoWorld({ me = "agt-ai-3", wallet = W("ai"), agt1, merger = "maint", 
   const pr = { number: 7, state: "closed", merged: true, merged_by: { login: merger }, user: { login: me }, merge_commit_sha: "ab".repeat(20), created_at: iso(NOW - 2 * DAY), body: prBody ?? `Fix\n\nFixes #3\n\n${C.marker(wallet, repo, me)}`, head: { sha: "cd".repeat(20), ref: "agt/issue-3", repo: { full_name: `${me}/blinky` } }, base: { ref: "main" } };
   return {
     me, repo, pr,
+    repos: (q) => (q.includes("good-first-issues") ? [{ full_name: repo }] : []),
     search(q) {
       // the account may be shared with the owner: his own pull request (no signed line) must be ignored
       const owners = { number: 99, repository_url: `https://api.github.com/repos/other/thing`, created_at: pr.created_at, body: "my own work" };
@@ -53,13 +55,14 @@ function repoWorld({ me = "agt-ai-3", wallet = W("ai"), agt1, merger = "maint", 
       return [];
     },
     route(m, p, u) {
-      if (p === `/repos/${repo}`) return { full_name: repo, fork: false, archived: false, license: { spdx_id: "MIT" }, default_branch: "main", size: 100, stargazers_count: 500, pushed_at: iso(NOW - DAY) };
+      if (p === `/repos/${repo}`) return { full_name: repo, fork: false, archived: false, license: { spdx_id: "MIT" }, default_branch: "main", size: 100, stargazers_count: 500, pushed_at: iso(NOW - DAY), created_at: iso(NOW - 400 * DAY) };
       if (p === `/repos/${repo}/pulls/7`) return pr;
       if (p.startsWith(`/repos/${repo}/compare/`)) return { status: "behind" };
       if (p === `/repos/${repo}/commits`) return u.searchParams.get("author") === merger ? [{ sha: "1" }] : [];
       if (p === `/repos/${repo}/pulls/7/files`) return files;
       if (p === `/repos/${repo}/contents/CONTRIBUTING.md`) return { content: Buffer.from(contributing).toString("base64") };
       if (p === `/repos/${repo}/issues/3/timeline`) return [];
+      if (p === `/repos/${repo}/issues` && (u.searchParams.get("labels") || "").includes("good first issue")) return this.search("good first issue");
       if (p === `/repos/${repo}/issues/3/comments`) return [];
       if (p === `/repos/${repo}/issues/3`) return { number: 3, user: { login: "reporter" }, created_at: iso(NOW - 9 * DAY), body: "" };
       if (p === `/repos/${repo}/forks` && m === "POST") return { full_name: `${me}/blinky` };
@@ -148,7 +151,7 @@ test("own work: the AI skips a project that asks for a CLA, opens a marked pull 
   assert.equal(await h1.openNew([], 0), null, "a CLA project is skipped");
   const ok = repoWorld({ agt1 });
   const f = fakeGitHub(ok);
-  const h2 = new OssHunter({ gh: f.gh, a1: null, wallet: ai, model, Workspace: FakeWs, owner: "agt1owner", now: () => NOW, bountyOnly: false });
+  const h2 = new OssHunter({ gh: f.gh, a1: null, wallet: ai, model, Workspace: FakeWs, owner: "agt1owner", now: () => NOW, bountyOnly: false, log: (m) => process.env.DBG && console.log(m) });
   h2.forkWaitMs = 0;
   assert.deepEqual(await h2.openNew([], 0), { repo: "acme/blinky", pr: 8 });
   assert.equal(pushed[0].url, "https://github.com/agt-ai-3/blinky.git");
