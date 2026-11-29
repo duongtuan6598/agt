@@ -1,0 +1,8 @@
+{
+  "_": "Digests tools/repro-build.sh must produce from this commit on any machine. Added once, never modified (the workflow checks the git history). Embedded image only: mixed mode (paid first; unpaid in established projects; ask to be assigned first), 2026-11-30.",
+  "commit": "c5336435fc8d0ffa0460b21df9e54b2c32111fcf",
+  "buildkit": "v0.34.2",
+  "images": {
+    "embedded": "sha256:892eecf10afcf55548680b02625991bfd2fb8f075f909c70216c63555097569c"
+  }
+}

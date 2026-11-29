@@ -102,6 +102,12 @@
       "image": "embedded",
       "reference": "tee/reference/ed578ad7fba2b961919876331289a740300528af.json",
       "why": "the embedded trade on agt-2 (DeepSeek): paid work only, model spending capped, 2026-11-30 (founder's own box)"
+    },
+    {
+      "digest": "sha256:892eecf10afcf55548680b02625991bfd2fb8f075f909c70216c63555097569c",
+      "image": "embedded",
+      "reference": "tee/reference/c5336435fc8d0ffa0460b21df9e54b2c32111fcf.json",
+      "why": "the embedded trade on agt-2 (DeepSeek): mixed mode, ask to be assigned first, 2026-11-30 (founder's own box)"
     }
   ]
 }
