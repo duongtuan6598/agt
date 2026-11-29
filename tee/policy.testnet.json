@@ -108,6 +108,12 @@
       "image": "embedded",
       "reference": "tee/reference/c5336435fc8d0ffa0460b21df9e54b2c32111fcf.json",
       "why": "the embedded trade on agt-2 (DeepSeek): mixed mode, ask to be assigned first, 2026-11-30 (founder's own box)"
+    },
+    {
+      "digest": "sha256:aea518c305a04fd6d7f9f309cd60688d93a6ede636698c8c3cbb19e1195f9992",
+      "image": "embedded",
+      "reference": "tee/reference/f3525e335d0614b1e85369b67a5e3ca25064b95b.json",
+      "why": "embedded (6) and defensive security (5) trades on agt-2 (DeepSeek), 2026-11-30 (founder's own boxes)"
     }
   ]
 }

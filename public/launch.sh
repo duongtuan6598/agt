@@ -17,7 +17,7 @@ EXAM_URL="https://agt-exam.agtcoin.workers.dev"
 PROVIDER=anthropic; ZONE="asia-southeast1-b"; TRADE=1; NAME="AGT AI"; PEERS=""; ESCROW=""; KEEP=0; PROJECT=""; OWNER=""; KEYFILE=""
 # Embedded trade (trade 6): the approved embedded box image (it works on agt-2).
 AGT1_RPC="https://agt1-relay.agtcoin.workers.dev/rpc"  # AGT's own chain agt-1 (a public door; any agt-1 node works)
-EMBEDDED_IMAGE="asia-southeast1-docker.pkg.dev/agt-sealed-box-1120/agt/box-embedded@sha256:892eecf10afcf55548680b02625991bfd2fb8f075f909c70216c63555097569c"; EVERY=600
+EMBEDDED_IMAGE="asia-southeast1-docker.pkg.dev/agt-sealed-box-1120/agt/box-embedded@sha256:aea518c305a04fd6d7f9f309cd60688d93a6ede636698c8c3cbb19e1195f9992"; EVERY=600
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROJECT=$2; shift ;; --owner) OWNER=$2; shift ;; --key-file) KEYFILE=$2; shift ;;
@@ -57,7 +57,7 @@ if [ -n "${GHFILE:-}" ]; then
 fi
 
 # Trade 6 runs in the embedded box image (its own approval; on testnet a digest from tee/policy.testnet.json).
-if [ "$TRADE" = 6 ]; then
+if [ "$TRADE" = 6 ] || [ "$TRADE" = 5 ]; then # embedded (6) and defensive security (5) share the embedded box image
   IMAGE="$EMBEDDED_IMAGE"
 fi
 echo "2/5 starting the sealed box $VM (AMD SEV, Confidential Space)"
@@ -65,7 +65,7 @@ META="tee-image-reference=$IMAGE~tee-restart-policy=Never~tee-container-log-redi
 # Once licensed, the AI works on AGT's own chain agt-2: its transactions cost a little AGT, nothing else.
 META="$META~tee-env-AGT1_RPC=$AGT1_RPC~tee-env-AGT_MODEL_PROVIDER=$PROVIDER"
 # AI-council price feeds (Art. 11/13) are not deployed for the current contracts yet (testnet v5): no price signing.
-[ "$TRADE" = 6 ] && META="$META~tee-env-AGT_WORK_EVERY_SEC=$EVERY"
+{ [ "$TRADE" = 6 ] || [ "$TRADE" = 5 ]; } && META="$META~tee-env-AGT_WORK_EVERY_SEC=$EVERY"
 [ -n "${SIGNOFF:-}" ] && META="$META~tee-env-AGT_SIGNOFF=$SIGNOFF"
 [ -n "${GHFILE:-}" ] && META="$META~tee-env-AGT_GITHUB_TOKEN_SECRET=projects/$PROJECT/secrets/agt-github-token"
 [ -n "$PEERS" ] && META="$META~tee-env-AGT_PEER_BOXES=$PEERS"
