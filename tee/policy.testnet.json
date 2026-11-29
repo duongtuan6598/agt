@@ -96,6 +96,12 @@
       "image": "embedded",
       "reference": "tee/reference/c9163ed95427d3d452ed8a3dc7f6e81866bfa239.json",
       "why": "the embedded trade on agt-2 (DeepSeek): earlier AIs' pull requests count, signed line in a comment, bounties first, 2026-11-30 (founder's own box)"
+    },
+    {
+      "digest": "sha256:53692e31156937ceaa08025587d293c802341dbe31cb8a54e663842663b68e5e",
+      "image": "embedded",
+      "reference": "tee/reference/ed578ad7fba2b961919876331289a740300528af.json",
+      "why": "the embedded trade on agt-2 (DeepSeek): paid work only, model spending capped, 2026-11-30 (founder's own box)"
     }
   ]
 }
