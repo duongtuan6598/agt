@@ -289,7 +289,24 @@ async function startWork(agentKey, modelProvider = "anthropic", keys = null) {
     // AGT_SIGNOFF="Name <email>": the owner who signs off this AI's commits (DCO); public in the attestation, as it
     // is in every commit it signs
     const so = /^([^<>\n]{1,80}) <([^<>\s@]+@[^<>\s@]+)>$/.exec(String(env.AGT_SIGNOFF || "").trim());
-    hunter = new OssHunter({ gh, a1, wallet, model: makeModel({ provider: modelProvider, apiKey, systemPrompt }), Workspace: require("../embedded/workspace.js").Workspace, owner: env.AGT_OWNER, log, signoff: so ? { name: so[1].trim(), email: so[2] } : null });
+    // The model costs the owner money (the founder: "phải có lời"): no new work below a floor, nor beyond a daily
+    // limit, read from the provider's own balance where it tells it (DeepSeek); the limits are fixed here, in the
+    // attested code, so the owner can see exactly what the AI may spend.
+    const FLOOR_USD = 2, DAY_USD = 1.5;
+    let day = null, dayStart = null;
+    const budget = modelProvider !== "deepseek" ? null : async () => {
+      try {
+        const r = await (await fetch("https://api.deepseek.com/user/balance", { headers: { authorization: `Bearer ${apiKey}` } })).json();
+        const usd = Number(((r.balance_infos || []).find((b) => b.currency === "USD") || {}).total_balance);
+        if (!Number.isFinite(usd)) return { ok: true, why: "" };
+        const today = new Date().toISOString().slice(0, 10);
+        if (day !== today) { day = today; dayStart = usd; }
+        if (usd < FLOOR_USD) return { ok: false, why: `model balance ${usd} USD is below the floor of ${FLOOR_USD} USD` };
+        if (dayStart - usd >= DAY_USD) return { ok: false, why: `spent ${(dayStart - usd).toFixed(2)} USD on the model today (limit ${DAY_USD} USD)` };
+        return { ok: true, why: "" };
+      } catch { return { ok: true, why: "" }; }
+    };
+    hunter = new OssHunter({ gh, a1, wallet, model: makeModel({ provider: modelProvider, apiKey, systemPrompt }), Workspace: require("../embedded/workspace.js").Workspace, owner: env.AGT_OWNER, log, signoff: so ? { name: so[1].trim(), email: so[2] } : null, budget });
     log("own work: open-source issues with the AI's own GitHub account");
   }
   // Per-job work (translation of open documents) and reviewing other owners' jobs of the same trade, on agt-2.

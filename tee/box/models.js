@@ -120,9 +120,26 @@ ${JSON.stringify(json)}` : user;
     const body = { model, messages: [{ role: "system", content: system }, { role: "user", content: ask }] };
     if (maxTokens) body.max_tokens = maxTokens;
     if (json) body.response_format = jsonMode === "object" ? { type: "json_object" } : { type: "json_schema", json_schema: { name: "review", schema: json, strict: true } };
-    const r = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-    const msg = (await r.json()).choices?.[0]?.message;
+    // a long answer can lose its connection ("terminated"), or the server can be busy (429, 5xx): try again, up to
+    // 3 times; a refusal of payment (402) or a bad request is not retried
+    let data;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) }, body: JSON.stringify(body) });
+        if (!r.ok) {
+          const e = new Error(`${url}: HTTP ${r.status}`);
+          e.retry = r.status === 429 || r.status >= 500;
+          throw e;
+        }
+        data = await r.json();
+        break;
+      } catch (e) {
+        const again = e.retry !== undefined ? e.retry : true; // network errors have no status: retry
+        if (!again || attempt >= 3) throw e;
+        await new Promise((ok) => setTimeout(ok, 5000 * attempt));
+      }
+    }
+    const msg = data.choices?.[0]?.message;
     if (!msg || msg.refusal) return null;
     return String(msg.content || "").trim();
   };

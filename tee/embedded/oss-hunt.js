@@ -28,8 +28,10 @@ const openRoom = (merged) => Math.min(10, 2 + Math.floor(merged / 5));
 class OssHunter {
   // signoff: { name, email } of the AI's owner, who answers for its work (Charter: the owner is the legal author):
   // commits carry "Signed-off-by" for projects that ask for it (DCO); without it such projects are skipped
-  constructor({ gh, a1, wallet, model, Workspace, wsRoot = "/var/agt/ws", gitBin, owner, langs = ["rust", "c"], log = () => {}, now = () => Date.now(), allowFileUrls = false, signoff = null }) {
-    Object.assign(this, { gh, a1, wallet, model, Workspace, wsRoot, gitBin, owner, langs, log, now, allowFileUrls, signoff });
+  // bountyOnly: only paid work (default); minBountyUsd: the least bounty worth the model's cost; budget: async () =>
+  // { ok, why } — whether the model may be paid for new work now (the owner's daily limit and floor)
+  constructor({ gh, a1, wallet, model, Workspace, wsRoot = "/var/agt/ws", gitBin, owner, langs = ["rust", "c"], log = () => {}, now = () => Date.now(), allowFileUrls = false, signoff = null, bountyOnly = true, minBountyUsd = 20, budget = null }) {
+    Object.assign(this, { gh, a1, wallet, model, Workspace, wsRoot, gitBin, owner, langs, log, now, allowFileUrls, signoff, bountyOnly, minBountyUsd, budget });
     this.lastOpened = 0; // GitHub's search lags behind a new pull request: the 6-hour spacing is kept here too
     this.me = wallet.address.toLowerCase();
     this.agt1 = require("../../chain/address.js").toAgt(this.me);
@@ -130,13 +132,34 @@ class OssHunter {
     // never work in the account's own repositories (the account may be the owner's own, holding AGT itself): the AI
     // only ever pushes to its forks of other people's projects
     const me = String(await this.login()).toLowerCase();
-    // issues with a bounty first (work someone pays for), then the ones projects mark for newcomers
-    const kinds = ["label:bounty", 'label:"good first issue"'];
+    // the model costs money: no new work when the owner's budget for it says stop (see start.js)
+    if (this.budget) {
+      const b = await this.budget();
+      if (!b.ok) { this.log(`own work: resting — ${b.why}`); return null; }
+    }
+    // paid work only (the founder: "phải có lời"): issues with a bounty, the best paid first; work for nothing only
+    // when the owner allows it
+    const kinds = this.bountyOnly ? ["label:bounty"] : ["label:bounty", 'label:"good first issue"'];
     for (const kind of kinds) for (const lang of this.langs) {
       const q = `is:issue is:open no:assignee archived:false ${kind} language:${lang} -user:${me}`;
-      const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=30`);
-      for (const i of (found && found.items) || []) {
-        if (i.pull_request) continue;
+      const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=50`);
+      let items = ((found && found.items) || []).filter((i) => !i.pull_request);
+      if (kind === "label:bounty") {
+        // a bounty still paid: opened in the last year (the old "[$50]" titles of a closed platform pay nobody), with
+        // an amount in its title or labels, or in the comment of the platform's bot (Algora states it there)
+        const fresh = items.filter((i) => this.now() - Date.parse(i.created_at) < 365 * 86400000);
+        const priced = [];
+        for (const i of fresh) {
+          let usd = bountyUsd(i);
+          if (!usd) {
+            const cs = await this.gh.get(`/repos/${i.repository_url.split("/repos/")[1]}/issues/${i.number}/comments?per_page=10`).catch(() => null);
+            for (const c of cs || []) if (c.user && /algora|bounty/i.test(c.user.login)) usd = Math.max(usd, bountyUsd({ title: c.body, labels: [] }));
+          }
+          if (usd >= this.minBountyUsd) priced.push({ i, usd });
+        }
+        items = priced.sort((a, b) => b.usd - a.usd).map((x) => { x.i.bountyUsd = x.usd; return x.i; });
+      }
+      for (const i of items) {
         const repo = repoName(i.repository_url.split("/repos/")[1]);
         if (busy.has(repo) || repo.split("/")[0] === me) continue;
         if (this.now() - (this.gaveUp.get(`${repo}#${i.number}`) || -Infinity) < GIVE_UP_MS) continue;
@@ -186,6 +209,7 @@ class OssHunter {
       a.summary,
       "",
       `Fixes #${issue.number}`,
+      ...(algora(issue) ? [`/claim #${issue.number}`] : []),
       "",
       "---",
       `This pull request was written by an AI working in AGT (https://agtcoin.pages.dev), from inside a sealed hardware box. Its owner answers for it: ${this.owner || "see agt-2"}.`,
@@ -197,7 +221,7 @@ class OssHunter {
     this.lastOpened = this.now();
     // the signed line again as a comment: some projects' bots rewrite the text of a pull request
     await this.gh.post(`/repos/${repo}/issues/${pr.number}/comments`, { body: `Written by an AI working in AGT, from inside a sealed hardware box; its owner answers for it.\n\n${C.marker(this.wallet, repo, me)}` }).catch(() => {});
-    this.log(`own work: opened ${repo}#${pr.number} for issue #${issue.number}`);
+    this.log(`own work: opened ${repo}#${pr.number} for issue #${issue.number}${issue.bountyUsd ? ` (bounty $${issue.bountyUsd})` : ""}`);
     return { repo, pr: pr.number };
   }
   // the branch's own commits again, each signed off by the owner and written under his name (git rebase --signoff)
@@ -251,6 +275,20 @@ class OssHunter {
   }
 }
 
+// the bounty's amount in US dollars, as the issue states it ("$150", "150 USD", "150 USDC" in the title or a label);
+// 0 when it says no amount
+function bountyUsd(issue) {
+  const text = [issue.title, ...((issue.labels || []).map((l) => l.name || l))].join(" ");
+  let best = 0;
+  for (const m of text.matchAll(/\$\s?(\d{1,3}(?:[,.]\d{3})*|\d+)(?:\.\d+)?\s?(k)?|(\d{1,3}(?:[,.]\d{3})*|\d+)\s?(k)?\s?(?:usd|usdc|usdt)\b/gi)) {
+    const n = Number(String(m[1] || m[3]).replace(/[,.]/g, "")) * ((m[2] || m[4]) ? 1000 : 1);
+    if (Number.isFinite(n) && n > best) best = n;
+  }
+  return best;
+}
+// Algora pays a bounty to the one whose merged pull request claims it ("/claim #n" in its text)
+const algora = (issue) => ((issue && issue.labels) || []).some((l) => /💎|algora/i.test(String(l.name || l))) || /algora/i.test(String((issue && issue.body) || ""));
+
 // a bounty on the issue that is paid in coins (not through a platform account): the AI names its own wallet
 function bountyInCoins(issue) {
   const labels = ((issue && issue.labels) || []).map((l) => String(l.name || l).toLowerCase());
@@ -282,4 +320,4 @@ function applyEdits(files, edits) {
   return [...touched].map((path) => ({ path, content: cur.get(path) }));
 }
 
-module.exports = { OssHunter, openRoom, applyEdits, bountyInCoins, NO_AI, CLA, DCO, COURSEWORK, OPT_OUT };
+module.exports = { OssHunter, openRoom, applyEdits, bountyInCoins, bountyUsd, NO_AI, CLA, DCO, COURSEWORK, OPT_OUT };

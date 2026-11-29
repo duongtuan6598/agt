@@ -144,11 +144,11 @@ test("own work: the AI skips a project that asks for a CLA, opens a marked pull 
   const model = { engineer: async ({ task }) => { seenTask = task; return { files: [{ path: "src/lib.rs", content: "fn a(){ fixed() }" }], summary: "Blink once.", cannot: "" }; } };
   const cla = repoWorld({ agt1, contributing: "You must sign our Contributor License Agreement." });
   cla.pr.merged = false;
-  const h1 = new OssHunter({ gh: fakeGitHub(cla).gh, a1: null, wallet: ai, model, Workspace: FakeWs, now: () => NOW });
+  const h1 = new OssHunter({ gh: fakeGitHub(cla).gh, a1: null, wallet: ai, model, Workspace: FakeWs, now: () => NOW, bountyOnly: false });
   assert.equal(await h1.openNew([], 0), null, "a CLA project is skipped");
   const ok = repoWorld({ agt1 });
   const f = fakeGitHub(ok);
-  const h2 = new OssHunter({ gh: f.gh, a1: null, wallet: ai, model, Workspace: FakeWs, owner: "agt1owner", now: () => NOW });
+  const h2 = new OssHunter({ gh: f.gh, a1: null, wallet: ai, model, Workspace: FakeWs, owner: "agt1owner", now: () => NOW, bountyOnly: false });
   h2.forkWaitMs = 0;
   assert.deepEqual(await h2.openNew([], 0), { repo: "acme/blinky", pr: 8 });
   assert.equal(pushed[0].url, "https://github.com/agt-ai-3/blinky.git");
@@ -195,4 +195,20 @@ test("an upgrade keeps the licence's work: a pull request signed by an earlier A
 test("a bounty in a project's own token is not a bounty in coins the Vault takes", () => {
   const { bountyInCoins } = require("../embedded/oss-hunt.js");
   assert.equal(bountyInCoins({ title: "[50 MRG] crypto demo", body: "paid in MRG to your wallet address", labels: [{ name: "bounty" }] }), false);
+});
+
+test("paid work only: the AI rests when the model budget says so, and takes no bounty below the minimum or from a dead platform", async () => {
+  const ai = W("ai");
+  const world = repoWorld({ agt1: toAgt(ai.address) });
+  const base = world.search.bind(world);
+  world.search = (q) => q.includes("label:bounty")
+    ? [{ number: 3, user: { login: "reporter" }, title: "Fix it [$10]", created_at: iso(NOW - DAY), labels: [{ name: "bounty" }], repository_url: `https://api.github.com/repos/${world.repo}` },
+       { number: 3, user: { login: "reporter" }, title: "Old one [$500]", created_at: iso(NOW - 900 * DAY), labels: [{ name: "bounty" }], repository_url: `https://api.github.com/repos/${world.repo}` }]
+    : base(q);
+  const h = new OssHunter({ gh: fakeGitHub(world).gh, a1: null, wallet: ai, model: {}, Workspace: null, now: () => NOW });
+  assert.equal(await h.openNew([], 0), null, "a $10 bounty is below the $20 minimum; a $500 one from years ago pays nobody");
+  let logged = "";
+  const resting = new OssHunter({ gh: fakeGitHub(world).gh, a1: null, wallet: ai, model: {}, Workspace: null, now: () => NOW, log: (m) => (logged += m), budget: async () => ({ ok: false, why: "spent 1.50 USD today" }) });
+  assert.equal(await resting.openNew([], 0), null);
+  assert.match(logged, /resting — spent 1.50 USD today/);
 });
