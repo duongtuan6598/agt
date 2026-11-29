@@ -307,7 +307,7 @@ async function startWork(agentKey, modelProvider = "anthropic", keys = null) {
         return { ok: true, why: "" };
       } catch { return { ok: true, why: "" }; }
     };
-    hunter = new OssHunter({ gh, a1, wallet, model: makeModel({ provider: modelProvider, apiKey, systemPrompt }), Workspace: require("../embedded/workspace.js").Workspace, owner: env.AGT_OWNER, log, signoff: so ? { name: so[1].trim(), email: so[2] } : null, budget, bountyOnly: false });
+    hunter = new OssHunter({ gh, a1, wallet, model: makeModel({ provider: modelProvider, apiKey, systemPrompt }), Workspace: require("../embedded/workspace.js").Workspace, owner: env.AGT_OWNER, log, signoff: so ? { name: so[1].trim(), email: so[2] } : null, budget, bountyOnly: false, trade: Number(env.AGT_TRADE || 6) });
     log("own work: open-source issues with the AI's own GitHub account");
   }
   // Per-job work (translation of open documents) and reviewing other owners' jobs of the same trade, on agt-2.

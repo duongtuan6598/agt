@@ -15,9 +15,10 @@ const BANKS = {
   get 1() { return require("../exam/banks.js").requireBank(1); },
   get 101() { return require("../exam/banks.js").requireBank(101); },
   get 6() { return require("../exam/banks.js").requireBank(6); },
+  get 5() { return require("../exam/banks.js").requireBank(5); },
 };
 // Which licence role each exam grants.
-const TRADE_ROLE = { 1: { role: 1, label: "Worker" }, 101: { role: 2, label: "Verifier" }, 6: { role: 1, label: "Worker (embedded)" } };
+const TRADE_ROLE = { 1: { role: 1, label: "Worker" }, 101: { role: 2, label: "Verifier" }, 6: { role: 1, label: "Worker (embedded)" }, 5: { role: 1, label: "Worker (defensive security)" } };
 
 // Embedded answers are graded by building and running them in the embedded box image (needs Docker).
 // AGT_EMBEDDED_IMAGE should be the approved image digest; the grader and the bank are mounted read-only.
@@ -26,7 +27,7 @@ function gradeEmbedded(record, answers) {
   const image = process.env.AGT_EMBEDDED_IMAGE || "agt-box-embedded:dev";
   // The bank goes in on stdin only — never mounted — so the candidate's firmware cannot read it through
   // semihosting (Codex G-1). Fresh container per grading, no network; it is removed afterwards.
-  const input = JSON.stringify({ bank: BANKS[6], drawn: record.questions, answers });
+  const input = JSON.stringify({ bank: BANKS[record.trade], drawn: record.questions, answers }); // embedded (6) and security (5) banks are both graded in the box image
   const opts = { input, encoding: "utf8", env: { ...process.env, MSYS_NO_PATHCONV: "1" }, maxBuffer: 64 * 1024 * 1024 };
   // AGT_GRADE_HOST=<ssh host>: grade on that server instead of this machine (tools/grade-host.sh prepares it). The
   // grading code there is the public exam/ folder; the bank still goes in on stdin only, through ssh, and is never
