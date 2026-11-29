@@ -292,9 +292,9 @@ async function startWork(agentKey, modelProvider = "anthropic", keys = null) {
     // The model costs the owner money (the founder: "phải có lời"): no new work below a floor, nor beyond a daily
     // limit, read from the provider's own balance where it tells it (DeepSeek); the limits are fixed here, in the
     // attested code, so the owner can see exactly what the AI may spend.
-    const FLOOR_USD = 2, DAY_USD = 1.5;
+    const FLOOR_USD = 2, DAY_USD = 1.5, UNPAID_DAY_USD = 0.3;
     let day = null, dayStart = null;
-    const budget = modelProvider !== "deepseek" ? null : async () => {
+    const budget = modelProvider !== "deepseek" ? null : async ({ paid = true } = {}) => {
       try {
         const r = await (await fetch("https://api.deepseek.com/user/balance", { headers: { authorization: `Bearer ${apiKey}` } })).json();
         const usd = Number(((r.balance_infos || []).find((b) => b.currency === "USD") || {}).total_balance);
@@ -302,11 +302,12 @@ async function startWork(agentKey, modelProvider = "anthropic", keys = null) {
         const today = new Date().toISOString().slice(0, 10);
         if (day !== today) { day = today; dayStart = usd; }
         if (usd < FLOOR_USD) return { ok: false, why: `model balance ${usd} USD is below the floor of ${FLOOR_USD} USD` };
-        if (dayStart - usd >= DAY_USD) return { ok: false, why: `spent ${(dayStart - usd).toFixed(2)} USD on the model today (limit ${DAY_USD} USD)` };
+        const limit = paid ? DAY_USD : UNPAID_DAY_USD; // unpaid work (it builds a name) gets the smaller part of the same daily limit
+        if (dayStart - usd >= limit) return { ok: false, why: `spent ${(dayStart - usd).toFixed(2)} USD on the model today (limit ${limit} USD for ${paid ? "paid" : "unpaid"} work)` };
         return { ok: true, why: "" };
       } catch { return { ok: true, why: "" }; }
     };
-    hunter = new OssHunter({ gh, a1, wallet, model: makeModel({ provider: modelProvider, apiKey, systemPrompt }), Workspace: require("../embedded/workspace.js").Workspace, owner: env.AGT_OWNER, log, signoff: so ? { name: so[1].trim(), email: so[2] } : null, budget });
+    hunter = new OssHunter({ gh, a1, wallet, model: makeModel({ provider: modelProvider, apiKey, systemPrompt }), Workspace: require("../embedded/workspace.js").Workspace, owner: env.AGT_OWNER, log, signoff: so ? { name: so[1].trim(), email: so[2] } : null, budget, bountyOnly: false });
     log("own work: open-source issues with the AI's own GitHub account");
   }
   // Per-job work (translation of open documents) and reviewing other owners' jobs of the same trade, on agt-2.

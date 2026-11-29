@@ -53,7 +53,7 @@ function repoWorld({ me = "agt-ai-3", wallet = W("ai"), agt1, merger = "maint", 
       return [];
     },
     route(m, p, u) {
-      if (p === `/repos/${repo}`) return { full_name: repo, fork: false, archived: false, license: { spdx_id: "MIT" }, default_branch: "main", size: 100 };
+      if (p === `/repos/${repo}`) return { full_name: repo, fork: false, archived: false, license: { spdx_id: "MIT" }, default_branch: "main", size: 100, stargazers_count: 500, pushed_at: iso(NOW - DAY) };
       if (p === `/repos/${repo}/pulls/7`) return pr;
       if (p.startsWith(`/repos/${repo}/compare/`)) return { status: "behind" };
       if (p === `/repos/${repo}/commits`) return u.searchParams.get("author") === merger ? [{ sha: "1" }] : [];
@@ -210,5 +210,5 @@ test("paid work only: the AI rests when the model budget says so, and takes no b
   let logged = "";
   const resting = new OssHunter({ gh: fakeGitHub(world).gh, a1: null, wallet: ai, model: {}, Workspace: null, now: () => NOW, log: (m) => (logged += m), budget: async () => ({ ok: false, why: "spent 1.50 USD today" }) });
   assert.equal(await resting.openNew([], 0), null);
-  assert.match(logged, /resting — spent 1.50 USD today/);
+  assert.match(logged, /resting from paid work — spent 1.50 USD today/);
 });

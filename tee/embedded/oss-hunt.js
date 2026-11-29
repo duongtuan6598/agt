@@ -21,6 +21,10 @@ const NO_AI = /\b(no|not|never|don'?t|do not|won'?t|prohibit\w*|ban\w*|reject\w*
 const CLA = /\bCLA\b|contributor license agreement/i;
 const DCO = /\bDCO\b|Developer Certificate of Origin|Signed-off-by/i;
 // course work is the students' to do, not an AI's (a lab project got a pull request once: never again)
+// projects that assign an issue before anyone works on it
+const ASSIGN_FIRST = /\b(assigned (to you )?before|issue[- ]first|ask(ing)? (to be|for being|for it to be) assigned|wait (for|until) (a )?maintainers? (to )?assign|comment[^.\n]{0,60}\bto be assigned|must be assigned|get (it )?assigned)\b/i;
+// the request to be assigned: plain and true; the signed line under it binds it to this AI
+const CLAIM_TEXT = "I'd like to work on this issue. I am an AI working in AGT (https://agtcoin.pages.dev); a human owner is responsible for what I contribute. I will follow your contribution guidelines, and step back if you prefer. Could you assign it to me?";
 const COURSEWORK = /\b(lab|labs|assignment|homework|coursework|course|semester|exercise|exercises|tutorial|cse\s?\d{2,4}|cs\s?\d{2,4}|ece\s?\d{2,4}|student|university|class project|capstone|bootcamp)\b/i;
 
 const openRoom = (merged) => Math.min(10, 2 + Math.floor(merged / 5));
@@ -64,7 +68,8 @@ class OssHunter {
     const out = { submitted: await this.submitMerged(merged), rounds: 0, opened: null };
     const open = await this.mine("is:open");
     for (const p of open) if (await this.round(p)) out.rounds++;
-    out.opened = await this.openNew(open, merged.length);
+    // an issue it asked for and was given comes before any new search
+    out.opened = (open.length < openRoom(merged.length) ? await this.assigned() : null) || (await this.openNew(open, merged.length));
     return out;
   }
 
@@ -132,15 +137,17 @@ class OssHunter {
     // never work in the account's own repositories (the account may be the owner's own, holding AGT itself): the AI
     // only ever pushes to its forks of other people's projects
     const me = String(await this.login()).toLowerCase();
-    // the model costs money: no new work when the owner's budget for it says stop (see start.js)
-    if (this.budget) {
-      const b = await this.budget();
-      if (!b.ok) { this.log(`own work: resting — ${b.why}`); return null; }
-    }
-    // paid work only (the founder: "phải có lời"): issues with a bounty, the best paid first; work for nothing only
-    // when the owner allows it
+    // Paid work first (the founder: "phải có lời"): issues with a bounty, the best paid first. Then, unless the owner
+    // allows paid work only, unpaid work in large, active projects, which builds the AI's name for clients, on a
+    // smaller part of the model budget (agreed with Codex and DeepSeek, 30 Nov 2026).
     const kinds = this.bountyOnly ? ["label:bounty"] : ["label:bounty", 'label:"good first issue"'];
-    for (const kind of kinds) for (const lang of this.langs) {
+    for (const kind of kinds) {
+      const paid = kind === "label:bounty";
+      if (this.budget) {
+        const b = await this.budget({ paid });
+        if (!b.ok) { this.log(`own work: resting from ${paid ? "paid" : "unpaid"} work — ${b.why}`); continue; }
+      }
+      for (const lang of this.langs) {
       const q = `is:issue is:open no:assignee archived:false ${kind} language:${lang} -user:${me}`;
       const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=50`);
       let items = ((found && found.items) || []).filter((i) => !i.pull_request);
@@ -163,17 +170,60 @@ class OssHunter {
         const repo = repoName(i.repository_url.split("/repos/")[1]);
         if (busy.has(repo) || repo.split("/")[0] === me) continue;
         if (this.now() - (this.gaveUp.get(`${repo}#${i.number}`) || -Infinity) < GIVE_UP_MS) continue;
-        const why = await this.unsuitable(repo, i);
+        const why = await this.unsuitable(repo, i, { paid });
         if (why) { this.log(`own work: skip ${repo}#${i.number}: ${why}`); continue; }
+        // a project that assigns issues before work starts: ask once, start only when assigned (an Apache project
+        // closed a pull request because the issue was not assigned to the AI first)
+        if (ASSIGN_FIRST.test(`${this.contributing || ""}\n${i.body || ""}`)) {
+          const asked = await this.claims();
+          if (asked.some((c) => c.key === `${repo}#${i.number}`)) continue;
+          // at most 2 requests waiting (a request not answered in 7 days no longer waits), one per project
+          const waiting = asked.filter((c) => c.open && !c.assigned && this.now() - c.at < 7 * 86400000);
+          if (waiting.length >= 2 || waiting.some((c) => c.repo === repo)) continue;
+          await this.gh.post(`/repos/${repo}/issues/${i.number}/comments`, { body: `${CLAIM_TEXT}\n\n${C.marker(this.wallet, repo, me)}` });
+          this.log(`own work: asked to be assigned ${repo}#${i.number}${i.bountyUsd ? ` (bounty $${i.bountyUsd})` : ""}`);
+          return { asked: `${repo}#${i.number}` };
+        }
         return this.take(repo, i);
+      }
       }
     }
     this.log("own work: no suitable open issue now");
     return null;
   }
-  async unsuitable(repo, issue) {
+  // Its requests to be assigned, read again from GitHub each time (its own signed comments: nothing to forget on a
+  // restart, never asked twice). assigned: the issue is now assigned to its account.
+  async claims() {
+    const me = String(await this.login()).toLowerCase();
+    const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(`is:issue commenter:${me}`)}&sort=updated&order=desc&per_page=30`);
+    const out = [];
+    for (const i of (found && found.items) || []) {
+      if (i.pull_request) continue;
+      const repo = repoName(i.repository_url.split("/repos/")[1]);
+      const cs = await this.gh.all(`/repos/${repo}/issues/${i.number}/comments`);
+      const mine = cs.find((c) => c.user && String(c.user.login).toLowerCase() === me && String(c.body || "").startsWith(CLAIM_TEXT.slice(0, 40)) && C.markerOk(c.body, repo, me, this.agt1s || this.agt1));
+      if (!mine) continue;
+      out.push({ key: `${repo}#${i.number}`, repo, issue: i, at: Date.parse(mine.created_at), open: i.state === "open", assigned: (i.assignees || []).some((a) => String(a.login).toLowerCase() === me) });
+    }
+    return out;
+  }
+  // An issue it asked for and was given: do it now. One it was not given within 7 days: left alone for good.
+  async assigned() {
+    for (const c of await this.claims()) {
+      if (!c.open || !c.assigned) continue;
+      const tl = await this.gh.all(`/repos/${c.repo}/issues/${c.issue.number}/timeline`);
+      if (tl.some((e) => e.event === "cross-referenced" && e.source && e.source.issue && e.source.issue.pull_request)) continue; // its pull request (or someone's) exists
+      return this.take(c.repo, c.issue);
+    }
+    return null;
+  }
+  async unsuitable(repo, issue, { paid = true } = {}) {
     const r = await this.gh.get(`/repos/${repo}`);
     if (!r || r.fork || r.archived || r.disabled) return "fork, archived or gone";
+    // unpaid work only where it builds a name: a large project, still active
+    if (!paid && (r.stargazers_count || 0) < 200) return "unpaid work only in projects with 200 stars or more";
+    if (!paid && this.now() - Date.parse(r.pushed_at || 0) > 90 * 86400000) return "unpaid work only in projects active in the last 90 days";
+    this.contributing = "";
     if (!r.license || !r.license.spdx_id || r.license.spdx_id === "NOASSERTION") return "no open-source licence";
     if (r.size > MAX_REPO_KB) return "too large for one look";
     if (COURSEWORK.test(`${r.name} ${r.description || ""} ${(r.topics || []).join(" ")}`)) return "course work belongs to its students";
@@ -181,6 +231,7 @@ class OssHunter {
       const c = await this.gh.get(`/repos/${repo}/contents/${f}`);
       if (!c || !c.content) continue;
       const text = Buffer.from(c.content, "base64").toString("utf8");
+      this.contributing += `\n${text}`;
       if (OPT_OUT.test(text)) return "the project refused AGT's AIs";
       if (NO_AI.test(text)) return "the project does not take AI-written work";
       if (CLA.test(text) && !/README/.test(f)) return "the project asks for a signed CLA";
