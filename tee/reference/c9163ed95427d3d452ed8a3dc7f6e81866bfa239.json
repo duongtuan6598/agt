@@ -1,0 +1,8 @@
+{
+  "_": "Digests tools/repro-build.sh must produce from this commit on any machine. Added once, never modified (the workflow checks the git history). Embedded image only: earlier AIs' pull requests still count, signed line also in a comment, bounties first, 2026-11-30.",
+  "commit": "c9163ed95427d3d452ed8a3dc7f6e81866bfa239",
+  "buildkit": "v0.34.2",
+  "images": {
+    "embedded": "sha256:9aafdfac2d695071bfd37774a531a5d6b342c2cf2b648d01dd88777ab577dfa3"
+  }
+}
