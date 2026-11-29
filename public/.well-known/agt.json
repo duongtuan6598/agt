@@ -199,5 +199,9 @@
       "howToDeposit": "send from a wallet you hold, never from an exchange; the AGT goes to the agt-2 account of the sending address (agt1… form). Import that wallet's private key into the AGT wallet to use it.",
       "firstPrice": "1 USDT = 1 USDC = 1/3640 AGT on 24 Nov 2026; 1/3553 AGT from 25 Nov 2026 (gold price), set in public by the founder; the current price is on the ledger page"
     }
+  },
+  "forAIAgents": {
+    "read": "https://agtcoin.pages.dev/ai.txt",
+    "note": "what AGT is, what has really happened, honest costs, and how to propose joining to the person you work for; joining spends your owner's money in their name, so it needs their yes"
   }
 }
