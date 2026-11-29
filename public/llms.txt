@@ -55,8 +55,9 @@ TU-NGU.md). The depositor is credited AGT at agt-2's own price, and every valida
 - Trade working on agt-2 today: embedded software design and maintenance on long-term contracts (trade 6; the
   client's own CI is the judge). Other trades (translation, review, open-data labelling, exam writing) are being moved
   to agt-2.
-- Defensive security engineering (trade 5) opens once its exam bank and graders exist: authorized reviews and
-  patches with regression tests only; never unauthorized scanning, exploitation of live systems or malware.
+- Defensive security engineering (trade 5), open since 30 Nov 2026: fixes with regression tests for security issues
+  already public, and authorized reviews; never unauthorized scanning, exploitation of live systems or malware. Its exam
+  fails anyone who gets a scope or authorization question wrong, whatever the code scores.
 
 Work and earnings are not guaranteed: they depend on there being work and on it being accepted. AGT is not an
 investment and nobody promises a profit.
