@@ -120,6 +120,12 @@
       "image": "embedded",
       "reference": "tee/reference/dbabc505eb5dbe912443f92b114c5d23677fe0ba.json",
       "why": "embedded (6) and defensive security (5) trades on agt-2 (DeepSeek): paid work in every language, USDT/USDC first, daily limits set at launch, 2026-11-30 (founder's own boxes)"
+    },
+    {
+      "digest": "sha256:a8cff85d786270ac7aee1911fae27896a9fb3712f0e2c2b78644c8ebb55e55d0",
+      "image": "embedded",
+      "reference": "tee/reference/cebb1b148f28d3b91ce1e18e371ac7d72894259a.json",
+      "why": "embedded (6) and defensive security (5) trades on agt-2 (DeepSeek): no caps, no project filters, file-request retry, 2026-11-30 (founder's own boxes)"
     }
   ]
 }
