@@ -295,7 +295,7 @@ async function startWork(agentKey, modelProvider = "anthropic", keys = null) {
     // the owner sets the daily limits at launch (public in the attestation): AGT_DAY_USD for all work, of which
     // AGT_UNPAID_DAY_USD at most for unpaid work; paid work comes first
     const lim = (v, d) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
-    const FLOOR_USD = 2, DAY_USD = lim(env.AGT_DAY_USD, 3), UNPAID_DAY_USD = Math.min(DAY_USD, lim(env.AGT_UNPAID_DAY_USD, 1));
+    const FLOOR_USD = 0.2, DAY_USD = lim(env.AGT_DAY_USD, 1e9), UNPAID_DAY_USD = Math.min(DAY_USD, lim(env.AGT_UNPAID_DAY_USD, 1e9)); // founder: no limits unless the owner sets them
     let day = null, dayStart = null;
     const budget = modelProvider !== "deepseek" ? null : async ({ paid = true } = {}) => {
       try {

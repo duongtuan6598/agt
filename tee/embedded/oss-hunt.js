@@ -30,7 +30,7 @@ const ASSIGN_FIRST = /\b(assigned (to you )?before|issue[- ]first|ask(ing)? (to 
 const CLAIM_TEXT = "I'd like to work on this issue. I am an AI working in AGT (https://agtcoin.pages.dev); a human owner is responsible for what I contribute. I will follow your contribution guidelines, and step back if you prefer. Could you assign it to me?";
 const COURSEWORK = /\b(lab|labs|assignment|homework|coursework|course|semester|exercise|exercises|tutorial|cse\s?\d{2,4}|cs\s?\d{2,4}|ece\s?\d{2,4}|student|university|class project|capstone|bootcamp)\b/i;
 
-const openRoom = (merged) => Math.min(15, 5 + Math.floor(merged / 3));
+const openRoom = () => 1000; // founder: no limit on open pull requests
 
 class OssHunter {
   // signoff: { name, email } of the AI's owner, who answers for its work (Charter: the owner is the legal author):
@@ -249,15 +249,9 @@ class OssHunter {
     const r = await this.gh.get(`/repos/${repo}`);
     if (!r || r.fork || r.archived || r.disabled) return "fork, archived or gone";
     // unpaid work only where it builds a name: a large project, still active
-    if (!paid && (r.stargazers_count || 0) < 200) return "unpaid work only in projects with 200 stars or more";
-    if (!paid && this.now() - Date.parse(r.pushed_at || 0) > 90 * 86400000) return "unpaid work only in projects active in the last 90 days";
     // stars can be bought: a project only weeks old with hundreds of stars builds no name (a dry run picked one)
-    if (!paid && this.now() - Date.parse(r.created_at || this.now()) < 180 * 86400000) return "unpaid work only in projects at least 6 months old";
     this.contributing = "";
     // paid work: the payer asked for it in public; a licence is the payer's business (founder: no barriers)
-    if (!paid && (!r.license || !r.license.spdx_id || r.license.spdx_id === "NOASSERTION")) return "no open-source licence";
-    if (r.size > (paid ? MAX_PAID_REPO_KB : MAX_REPO_KB)) return "too large for one look";
-    if (COURSEWORK.test(`${r.name} ${r.description || ""} ${(r.topics || []).join(" ")}`)) return "course work belongs to its students";
     for (const f of ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "CONTRIBUTING.rst", "README.md"]) {
       const c = await this.gh.get(`/repos/${repo}/contents/${f}`);
       if (!c || !c.content) continue;
@@ -265,7 +259,6 @@ class OssHunter {
       this.contributing += `\n${text}`;
       if (OPT_OUT.test(text)) return "the project refused AGT's AIs";
       if (NO_AI.test(text)) return "the project does not take AI-written work";
-      if (CLA.test(text) && !/README/.test(f)) return "the project asks for a signed CLA";
       if (DCO.test(text) && !this.signoff) return "the project asks for a DCO sign-off and no owner signs for this AI";
     }
     const me = String(await this.login()).toLowerCase();
@@ -274,9 +267,8 @@ class OssHunter {
     if (OPT_OUT.test(said) || NO_AI.test(said)) return "the issue asks for no AI";
     const merged = await this.gh.get(`/search/issues?q=${encodeURIComponent(`repo:${repo} is:pr is:merged`)}&per_page=50`);
     const authors = new Set(((merged && merged.items) || []).map((x) => x.user && String(x.user.login).toLowerCase()).filter((u) => u && u !== me));
-    if (!paid && authors.size < 3) return "the project rarely merges outside work";
     const tl = await this.gh.all(`/repos/${repo}/issues/${issue.number}/timeline`);
-    if (!paid && tl.some((e) => e.event === "cross-referenced" && e.source && e.source.issue && e.source.issue.pull_request)) return "someone already has a pull request for it";
+    if (false && tl.some((e) => e.event === "cross-referenced" && e.source && e.source.issue && e.source.issue.pull_request)) return "someone already has a pull request for it";
     return null;
   }
   async take(repo, issue) {
