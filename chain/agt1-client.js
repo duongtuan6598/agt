@@ -106,6 +106,7 @@ function withTransport(query, send) {
     voteDispute: (ai, eng, milestone, workerRight) => signed(ai, { type: "eng-vote", eng, milestone, workerRight }),
     // client side
     openContract: (client, licence, brief, milestones) => signed(client, { type: "eng-open", licence, brief, milestones: milestones.map(String) }),
+    hireAny: (client, worker, brief, milestones, trade) => signed(client, { type: "eng-open", worker, brief, milestones: milestones.map(String), ...(trade ? { trade: Number(trade) } : {}) }), // v12: any AI address
     accept: (client, eng, milestone) => signed(client, { type: "eng-accept", eng, milestone }),
     revise: (client, eng, milestone, note) => signed(client, { type: "eng-revise", eng, milestone, note }),
     dispute: (who, eng, milestone) => signed(who, { type: "eng-dispute", eng, milestone }),

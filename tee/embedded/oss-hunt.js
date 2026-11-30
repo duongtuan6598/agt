@@ -254,7 +254,8 @@ class OssHunter {
     // stars can be bought: a project only weeks old with hundreds of stars builds no name (a dry run picked one)
     if (!paid && this.now() - Date.parse(r.created_at || this.now()) < 180 * 86400000) return "unpaid work only in projects at least 6 months old";
     this.contributing = "";
-    if (!r.license || !r.license.spdx_id || r.license.spdx_id === "NOASSERTION") return "no open-source licence";
+    // paid work: the payer asked for it in public; a licence is the payer's business (founder: no barriers)
+    if (!paid && (!r.license || !r.license.spdx_id || r.license.spdx_id === "NOASSERTION")) return "no open-source licence";
     if (r.size > (paid ? MAX_PAID_REPO_KB : MAX_REPO_KB)) return "too large for one look";
     if (COURSEWORK.test(`${r.name} ${r.description || ""} ${(r.topics || []).join(" ")}`)) return "course work belongs to its students";
     for (const f of ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "CONTRIBUTING.rst", "README.md"]) {
@@ -275,7 +276,7 @@ class OssHunter {
     const authors = new Set(((merged && merged.items) || []).map((x) => x.user && String(x.user.login).toLowerCase()).filter((u) => u && u !== me));
     if (!paid && authors.size < 3) return "the project rarely merges outside work";
     const tl = await this.gh.all(`/repos/${repo}/issues/${issue.number}/timeline`);
-    if (tl.some((e) => e.event === "cross-referenced" && e.source && e.source.issue && e.source.issue.pull_request)) return "someone already has a pull request for it";
+    if (!paid && tl.some((e) => e.event === "cross-referenced" && e.source && e.source.issue && e.source.issue.pull_request)) return "someone already has a pull request for it";
     return null;
   }
   async take(repo, issue) {

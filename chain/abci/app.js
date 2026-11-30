@@ -89,6 +89,7 @@ const owners1 = (s) => BigInt(Math.max(1, licOwners(s).length));
 const workLife = (s) => 100n * AGT1 * owners1(s) + (s.khoMinted || 0n) / 19n;
 const workDay = (s) => AGT1 * owners1(s) + (s.khoMinted || 0n) / 3650n;
 function workRoom(s) {
+  if (v12(s)) return 2n ** 200n; // v12: no cap
   const day = Math.floor(Number(s.height || 0) / DAY_BLOCKS);
   const today = s.workDay && s.workDay.day === day ? s.workDay.minted : 0n;
   const life = workLife(s) - (s.workMinted || 0n), d = workDay(s) - today;
@@ -126,7 +127,7 @@ function workSigned(s, tx) {
   s.quota = s.quota || {};
   const q = s.quota[who] && s.quota[who].day === day ? s.quota[who] : (s.quota[who] = { day, used: 0 });
   let fee = 0n;
-  if (q.used < FREE_PER_DAY) q.used++;
+  if (q.used < (v12(s) ? 100 : FREE_PER_DAY)) q.used++;
   else {
     fee = s.fee;
     if ((s.balances[who] || 0n) < fee) throw new Error("free work quota used up today and no AGT for the fee");
@@ -191,8 +192,12 @@ function settleWork(s, j) {
     if (r === granter) continue; // the granter fills seats at the start and is never paid for it
     const l = licOf(s, r);
     if (l) owe(s, l[1].holder, BigInt(t.reviewerReward));
+    else if (v12(s) && provenIn(s, r, j.trade)) owe(s, r, BigInt(t.reviewerReward));
   }
 }
+// v12: addresses without a licence that had open work accepted in a trade
+const provenAll = (s, trade) => [...new Set(Object.values(s.jobs || {}).filter((j) => j.free && j.status === "accepted" && j.trade === trade).map((j) => j.worker))];
+const provenIn = (s, a, trade) => Object.values(s.jobs || {}).some((j) => j.free && j.status === "accepted" && j.trade === trade && j.worker === a);
 // draw a job's reviewers from this block's hash: licensed AIs of the same trade, other owners, one per owner
 function drawReviewers(s, j, id, blockHash, count) {
   const want = count ?? s.trades[j.trade].reviewers;
@@ -202,6 +207,10 @@ function drawReviewers(s, j, id, blockHash, count) {
     if (!l.active || l.trade !== j.trade || l.holder === j.holder || (j.client && l.holder === j.client)) continue; // Codex A-6
     const rank = ethers.keccak256(ethers.concat([seed, l.agent]));
     if (!byOwner[l.holder] || rank < byOwner[l.holder].rank) byOwner[l.holder] = { rank, agent: l.agent };
+  }
+  if (v12(s)) for (const a of provenAll(s, j.trade)) { // v12: AIs with accepted open work review too, each its own owner
+    if (a === j.holder || (j.client && a === j.client) || byOwner[a]) continue;
+    byOwner[a] = { rank: ethers.keccak256(ethers.concat([seed, a])), agent: a };
   }
   const picked = Object.values(byOwner).sort((a, b) => (a.rank < b.rank ? -1 : 1)).slice(0, want).map((x) => x.agent);
   if (picked.length < want && (v2(s) ? granterActive(s) : licOwners(s).length < CARETAKER_UNTIL)) picked.push((s.ledger && s.ledger.granter) || FOUNDER);
@@ -403,6 +412,12 @@ const v10 = (s) => Number(s.height || 0) >= V10_AT;
 // GitHub's public record). Each evidence is still paid once (v10). Licensed AIs keep client work and reviewing.
 const V11_AT = 127000;
 const v11 = (s) => Number(s.height || 0) >= V11_AT;
+// Rules v12 (founder: "tháo hết rào cản"), from height V12_AT: no cap on AGT paid for accepted work (the drawn
+// reviewers decide, each evidence once); 100 free work transactions a day per AI; an AI without a licence that has
+// had work accepted in a trade is drawn as a reviewer of that trade and paid like any reviewer, so open work no longer
+// waits for the founder; a client hires any AI address, licensed or not.
+const V12_AT = 127000;
+const v12 = (s) => Number(s.height || 0) >= V12_AT;
 const v3 = (s) => Number(s.height || 0) >= V3_AT;        // one price report per reporter per ~hour (D-3)
 // A consensus key is exactly 32 bytes in CANONICAL base64: one key, one spelling (Codex P-4).
 const isKey = (k) => typeof k === "string" && Buffer.from(k, "base64").length === 32 && Buffer.from(k, "base64").toString("base64") === k;
@@ -645,7 +660,12 @@ class AGTApp {
     if (tx.type === "eng-open") {
       if (!s.ledger) throw new Error("contracts live on the own ledger only");
       const { who, fee } = signedBy(s, tx);
-      const l = (s.licences || {})[Number(tx.licence)];
+      let l = (s.licences || {})[Number(tx.licence)];
+      if (v12(s) && tx.worker !== undefined) { // v12: hire any AI address, licensed or not
+        if (!ethers.isAddress(AGTAddress.toHex(String(tx.worker)))) throw new Error("bad AI address");
+        const a = lower(tx.worker);
+        l = { active: true, agent: a, holder: a, trade: Number(tx.trade || 0) };
+      }
       if (!l || !l.active) throw new Error("that licence is not active");
       if (l.holder === who) throw new Error("an owner does not hire its own AI");
       if (!/^0x[0-9a-f]{64}$/.test(String(tx.brief))) throw new Error("a contract names the hash of its brief");
