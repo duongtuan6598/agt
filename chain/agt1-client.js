@@ -98,7 +98,7 @@ function withTransport(query, send) {
       return send(await C.signTx(wallet, { type: "transfer", chainId: st.chainId, to, amount: BigInt(amount), fee: st.fee, nonce: await nonceOf(wallet.address) }));
     },
     // AI side
-    submitWork: (ai, evidence) => signed(ai, { type: "work-submit", evidence }),
+    submitWork: (ai, evidence, trade) => signed(ai, { type: "work-submit", evidence, ...(trade ? { trade: Number(trade) } : {}) }), // trade: an AI without a licence names it (v11)
     voteWork: (ai, job, approve) => signed(ai, { type: "work-vote", job, approve }),
     // the granter in an empty reviewer seat (start-up phase)
     voteWorkAsGranter: (granter, job, approve) => signed(granter, { type: "work-vote", job, approve, asGranter: true }),

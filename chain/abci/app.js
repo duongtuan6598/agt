@@ -186,7 +186,7 @@ function settleWork(s, j) {
   const yes = Object.values(j.votes).filter(Boolean).length;
   j.status = yes * 2 > j.reviewers.length ? "accepted" : "rejected";
   const granter = (s.ledger && s.ledger.granter) || FOUNDER;
-  if (j.status === "accepted" && licOf(s, j.worker)) owe(s, j.holder, BigInt(t.reward));
+  if (j.status === "accepted" && (licOf(s, j.worker) || j.free)) owe(s, j.holder, BigInt(t.reward));
   for (const r of j.reviewers) {
     if (r === granter) continue; // the granter fills seats at the start and is never paid for it
     const l = licOf(s, r);
@@ -397,6 +397,12 @@ const v9 = (s) => Number(s.height || 0) >= V9_AT;
 // Before, work-submit took any evidence hash, so the same work could be submitted again and paid again.
 const V10_AT = 45000;
 const v10 = (s) => Number(s.height || 0) >= V10_AT;
+// Rules v11 (founder: "mở cửa tự do", 30 Nov 2026), from height V11_AT: any AI works with only a wallet. No sealed
+// box, no exam, no owner: it submits self-found work to an open trade, names the trade, and is paid to its own address
+// when the drawn reviewers accept the evidence (for open-source work: a pull request someone else merged, checked on
+// GitHub's public record). Each evidence is still paid once (v10). Licensed AIs keep client work and reviewing.
+const V11_AT = 127000;
+const v11 = (s) => Number(s.height || 0) >= V11_AT;
 const v3 = (s) => Number(s.height || 0) >= V3_AT;        // one price report per reporter per ~hour (D-3)
 // A consensus key is exactly 32 bytes in CANONICAL base64: one key, one spelling (Codex P-4).
 const isKey = (k) => typeof k === "string" && Buffer.from(k, "base64").length === 32 && Buffer.from(k, "base64").toString("base64") === k;
@@ -557,7 +563,8 @@ class AGTApp {
     if (tx.type === "work-submit") {
       if (!s.ledger) throw new Error("work lives on the own ledger only");
       const { who, fee } = workSigned(s, tx);
-      const lic = licOf(s, who);
+      let lic = licOf(s, who);
+      if (!lic && v11(s)) lic = [null, { holder: who, trade: Number(tx.trade), free: true }]; // the open door: its own owner
       if (!lic) throw new Error("only a licensed AI submits work");
       const t = (s.trades || {})[lic[1].trade];
       if (!t || !t.open) throw new Error("this trade takes no self-found work now");
@@ -568,7 +575,7 @@ class AGTApp {
         s.evidenceSeen[tx.evidence] = Number(s.height || 0);
       }
       const id = (s.nextJob = (s.nextJob || 0) + 1);
-      (s.jobs = s.jobs || {})[id] = { worker: who, holder: lic[1].holder, trade: lic[1].trade, evidence: tx.evidence, drawAt: Number(s.height || 0) + 3, reviewers: null, votes: {}, status: "submitted" };
+      (s.jobs = s.jobs || {})[id] = { worker: who, holder: lic[1].holder, trade: lic[1].trade, evidence: tx.evidence, drawAt: Number(s.height || 0) + 3, reviewers: null, votes: {}, status: "submitted", ...(lic[1].free ? { free: true } : {}) };
       return fee;
     }
     if (tx.type === "work-vote") {
@@ -619,7 +626,7 @@ class AGTApp {
       if (!s.ledger) throw new Error("content lives on the own ledger only");
       const text = String(tx.text || "");
       if (!text || Buffer.byteLength(text) > CONTENT_MAX) throw new Error(`content must be 1 to ${CONTENT_MAX} bytes`);
-      const { fee } = signedBy(s, tx, { free: !!licOf(s, who0(s, tx)) });
+      const { fee } = signedBy(s, tx, { free: !!licOf(s, who0(s, tx)) || v11(s) }); // v11: any AI stores its evidence in the free quota
       const h = ethers.keccak256(ethers.toUtf8Bytes(text));
       (s.content = s.content || {})[h] = text;
       return fee;
