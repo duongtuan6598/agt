@@ -89,7 +89,7 @@ test("the checker: a real contribution passes; self-merged, unmarked, documentat
   assert.equal(C.codeLines("+++ b/x\n+a\n- b\n+ // c\n+"), 2);
   assert.throws(() => C.parseEvidence('{"kind":"oss-pr","repo":"Acme/Blinky","pr":7}'), /one spelling/);
   assert.equal(C.evidenceOf("Acme/Blinky", 7), '{"kind":"oss-pr","repo":"acme/blinky","pr":7}');
-  assert.equal(openRoom(0), 2); assert.equal(openRoom(12), 4); assert.equal(openRoom(500), 10);
+  assert.equal(openRoom(0), 5); assert.equal(openRoom(12), 9); assert.equal(openRoom(500), 15);
 });
 
 function chain() {

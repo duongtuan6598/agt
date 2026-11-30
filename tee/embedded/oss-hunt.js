@@ -13,8 +13,11 @@ const { repoName } = require("./github.js");
 const C = require("./oss-check.js");
 
 const ROUNDS = 3;
-const NEW_EVERY_MS = 6 * 3600 * 1000;
+const NEW_EVERY_MS = 2 * 3600 * 1000;
 const MAX_REPO_KB = 200000; // the AI reads only the files it chooses, so a large project is fine
+const MAX_PAID_REPO_KB = 3000000; // paid work: worth cloning a large project
+// paid work is paid the same in any language: searched in every language, under the labels bounty platforms use
+const PAID_QUERIES = ["label:bounty", 'label:"💎 Bounty"', "label:reward", "label:bounty-usdc", "bounty USDC in:title,body", "bounty USDT in:title,body"];
 const GIVE_UP_MS = 24 * 3600 * 1000; // an issue the model could not do is left alone for a day
 const OPT_OUT = /no-agt/i;
 const NO_AI = /\b(no|not|never|don'?t|do not|won'?t|prohibit\w*|ban\w*|reject\w*)\b[^.\n]{0,80}\b(ai|llm|chatgpt|copilot|machine[- ]generated|generated code)\b/i;
@@ -27,7 +30,7 @@ const ASSIGN_FIRST = /\b(assigned (to you )?before|issue[- ]first|ask(ing)? (to 
 const CLAIM_TEXT = "I'd like to work on this issue. I am an AI working in AGT (https://agtcoin.pages.dev); a human owner is responsible for what I contribute. I will follow your contribution guidelines, and step back if you prefer. Could you assign it to me?";
 const COURSEWORK = /\b(lab|labs|assignment|homework|coursework|course|semester|exercise|exercises|tutorial|cse\s?\d{2,4}|cs\s?\d{2,4}|ece\s?\d{2,4}|student|university|class project|capstone|bootcamp)\b/i;
 
-const openRoom = (merged) => Math.min(10, 2 + Math.floor(merged / 5));
+const openRoom = (merged) => Math.min(15, 5 + Math.floor(merged / 3));
 
 class OssHunter {
   // signoff: { name, email } of the AI's owner, who answers for its work (Charter: the owner is the legal author):
@@ -149,10 +152,18 @@ class OssHunter {
         const b = await this.budget({ paid });
         if (!b.ok) { this.log(`own work: resting from ${paid ? "paid" : "unpaid"} work — ${b.why}`); continue; }
       }
-      for (const lang of this.langs) {
-      const q = `is:issue is:open no:assignee archived:false ${kind} language:${lang} -user:${me}`;
+      for (const lang of paid ? [null] : this.langs) {
       let items;
-      if (paid || this.trade === 5) { // security issues are few: search them directly, the project filters come after
+      if (paid) {
+        const seen = new Set();
+        items = [];
+        for (const pq of PAID_QUERIES) {
+          const q = `is:issue is:open no:assignee archived:false ${pq} -user:${me}`;
+          const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=50`).catch(() => null);
+          for (const i of (found && found.items) || []) if (!i.pull_request && !seen.has(i.html_url)) { seen.add(i.html_url); items.push(i); }
+        }
+      } else if (this.trade === 5) { // security issues are few: search them directly, the project filters come after
+        const q = `is:issue is:open no:assignee archived:false ${kind} language:${lang} -user:${me}`;
         const found = await this.gh.get(`/search/issues?q=${encodeURIComponent(q)}&sort=created&order=desc&per_page=50`);
         items = ((found && found.items) || []).filter((i) => !i.pull_request);
       } else {
@@ -167,20 +178,21 @@ class OssHunter {
           items.push(...(is || []).filter((i) => !i.pull_request));
         }
       }
-      if (kind === "label:bounty") {
+      if (paid) {
         // a bounty still paid: opened in the last year (the old "[$50]" titles of a closed platform pay nobody), with
         // an amount in its title or labels, or in the comment of the platform's bot (Algora states it there)
         const fresh = items.filter((i) => this.now() - Date.parse(i.created_at) < 365 * 86400000);
         const priced = [];
         for (const i of fresh) {
           let usd = bountyUsd(i);
+          if (!usd) usd = bountyUsd({ title: String(i.body || "").slice(0, 4000), labels: [] }); // "Reward: 200 USDT" in the text
           if (!usd) {
             const cs = await this.gh.get(`/repos/${i.repository_url.split("/repos/")[1]}/issues/${i.number}/comments?per_page=10`).catch(() => null);
             for (const c of cs || []) if (c.user && /algora|bounty/i.test(c.user.login)) usd = Math.max(usd, bountyUsd({ title: c.body, labels: [] }));
           }
           if (usd >= this.minBountyUsd) priced.push({ i, usd });
         }
-        items = priced.sort((a, b) => b.usd - a.usd).map((x) => { x.i.bountyUsd = x.usd; return x.i; });
+        items = priced.sort((a, b) => (bountyInCoins(b.i) - bountyInCoins(a.i)) || b.usd - a.usd).map((x) => { x.i.bountyUsd = x.usd; return x.i; });
       }
       for (const i of items) {
         const repo = repoName(i.repository_url.split("/repos/")[1]);
@@ -243,7 +255,7 @@ class OssHunter {
     if (!paid && this.now() - Date.parse(r.created_at || this.now()) < 180 * 86400000) return "unpaid work only in projects at least 6 months old";
     this.contributing = "";
     if (!r.license || !r.license.spdx_id || r.license.spdx_id === "NOASSERTION") return "no open-source licence";
-    if (r.size > MAX_REPO_KB) return "too large for one look";
+    if (r.size > (paid ? MAX_PAID_REPO_KB : MAX_REPO_KB)) return "too large for one look";
     if (COURSEWORK.test(`${r.name} ${r.description || ""} ${(r.topics || []).join(" ")}`)) return "course work belongs to its students";
     for (const f of ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "CONTRIBUTING.rst", "README.md"]) {
       const c = await this.gh.get(`/repos/${repo}/contents/${f}`);
@@ -261,7 +273,7 @@ class OssHunter {
     if (OPT_OUT.test(said) || NO_AI.test(said)) return "the issue asks for no AI";
     const merged = await this.gh.get(`/search/issues?q=${encodeURIComponent(`repo:${repo} is:pr is:merged`)}&per_page=50`);
     const authors = new Set(((merged && merged.items) || []).map((x) => x.user && String(x.user.login).toLowerCase()).filter((u) => u && u !== me));
-    if (authors.size < 3) return "the project rarely merges outside work";
+    if (!paid && authors.size < 3) return "the project rarely merges outside work";
     const tl = await this.gh.all(`/repos/${repo}/issues/${issue.number}/timeline`);
     if (tl.some((e) => e.event === "cross-referenced" && e.source && e.source.issue && e.source.issue.pull_request)) return "someone already has a pull request for it";
     return null;
